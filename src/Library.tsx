@@ -3,6 +3,7 @@ import {Check,ChevronLeft,ChevronRight,FolderOpen,Link2,RotateCcw,Search,X} from
 import {Button} from '@/components/ui/button';
 import PdfViewer from './PdfViewer';
 import lib from './library-data.json';
+import {driveEnabled,loadGoogle,savedToken,signIn} from './drive';
 import {cloud,localGet,localKeys,localPut,saveRecord,getRecord,RecordData} from './storage';
 
 type Item=(typeof lib.items)[number];
@@ -19,6 +20,8 @@ export default function Library({user}:{user:any}){
  const [onlyReview,setOnlyReview]=useState(false);const [onlyMissing,setOnlyMissing]=useState(false);
  const [linked,setLinked]=useState<Set<string>>(new Set());const [statuses,setStatuses]=useState<Record<string,Status>>({});
  const [importMsg,setImportMsg]=useState('');const [open,setOpen]=useState<Item|null>(null);
+ const [driveOn,setDriveOn]=useState(()=>!!savedToken());
+ useEffect(()=>{void loadGoogle().catch(()=>{})},[]);
  const multi=useRef<HTMLInputElement>(null);const folder=useRef<HTMLInputElement>(null);
 
  const refreshLinked=()=>localKeys('files').then(k=>setLinked(new Set(k))).catch(()=>{});
@@ -32,10 +35,10 @@ export default function Library({user}:{user:any}){
  })();return()=>{alive=false}},[uid]);
 
  async function importFiles(list:FileList|null){
-  if(!list?.length)return;const byName=new Map(lib.items.map(it=>[it.fileName,it]));let ok=0,skip=0,fail=0;
+  if(!list?.length)return;const byName=new Map<string,Item>(lib.items.flatMap(it=>[[it.fileName,it],...((it as any).origName?[[(it as any).origName,it]]:[])] as [string,Item][]));let ok=0,skip=0,fail=0;
   setImportMsg('연결하는 중…');
   for(const f of Array.from(list)){if(!f.name.toLowerCase().endsWith('.pdf'))continue;if(!byName.has(f.name)){skip++;continue}
-   try{await localPut('files',f.name,f);ok++}catch{fail++}}
+   try{await localPut('files',byName.get(f.name)!.fileName,f);ok++}catch{fail++}}
   await refreshLinked();
   setImportMsg(`${ok}개 연결됨`+(skip?` · 목록에 없는 PDF ${skip}개는 건너뜀`:'')+(fail?` · ${fail}개는 저장 공간 부족으로 실패`:''));
  }
@@ -59,7 +62,8 @@ export default function Library({user}:{user:any}){
    <div className="lib-import">
     <input ref={multi} type="file" multiple accept="application/pdf,.pdf" className="sr-only" aria-label="PDF 여러 개 선택" onChange={e=>{void importFiles(e.target.files);e.target.value=''}}/>
     <input ref={folder} type="file" multiple className="sr-only" aria-label="폴더 선택" {...{webkitdirectory:''} as any} onChange={e=>{void importFiles(e.target.files);e.target.value=''}}/>
-    <Button onClick={()=>folder.current?.click()}><FolderOpen size={16}/>임용 폴더 한 번에 연결</Button>
+    {driveEnabled&&<Button variant={driveOn?'secondary':'default'} onClick={()=>signIn().then(()=>{setDriveOn(true);setImportMsg('구글 드라이브에 연결됐어요. 자료를 누르면 드라이브에서 자동으로 열려요.')},e=>setImportMsg(e.message))}><Link2 size={16}/>{driveOn?'구글 드라이브 연결됨':'구글 드라이브 연결'}</Button>}
+    <Button variant={driveEnabled?'outline':'default'} onClick={()=>folder.current?.click()}><FolderOpen size={16}/>임용 폴더 한 번에 연결</Button>
     <Button variant="outline" onClick={()=>multi.current?.click()}><Link2 size={16}/>PDF 골라서 연결</Button>
     <p className="muted" role="status">{importMsg||'파일 이름으로 목록과 자동 매칭해요. PDF는 이 브라우저에만 보관돼요.'}</p>
    </div>
