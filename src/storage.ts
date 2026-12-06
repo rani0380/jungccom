@@ -7,6 +7,7 @@ let dbPromise:Promise<IDBDatabase>|undefined;
 function db(){return dbPromise??=new Promise((resolve,reject)=>{const req=indexedDB.open('jungccom-study',1);req.onupgradeneeded=()=>{req.result.createObjectStore('files');req.result.createObjectStore('drafts')};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})}
 export async function localGet<T>(store:string,key:string):Promise<T|undefined>{const database=await db();return new Promise((resolve,reject)=>{const req=database.transaction(store).objectStore(store).get(key);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})}
 export async function localPut(store:string,key:string,value:unknown){const database=await db();return new Promise<void>((resolve,reject)=>{const tx=database.transaction(store,'readwrite');tx.objectStore(store).put(value,key);tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error)})}
+export async function localKeys(store:string):Promise<string[]>{const database=await db();return new Promise((resolve,reject)=>{const req=database.transaction(store).objectStore(store).getAllKeys();req.onsuccess=()=>resolve(req.result.map(String));req.onerror=()=>reject(req.error)})}
 export async function getRecord(userId:string,key:string){
  const draft=await localGet<RecordData>('drafts',userId+':'+key);
  if(!cloud||userId==='guest')return {record:draft,offline:false};
