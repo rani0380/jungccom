@@ -1,13 +1,12 @@
 import {useEffect,useRef,useState} from 'react';
-import {Check,ClipboardCheck,Minus,Plus,Sparkles,Trash2,X} from 'lucide-react';
+import {Check,ClipboardCheck,Minus,Plus,Trash2,X} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {cloud,getRecord,localGet,localKeys,saveRecord} from './storage';
 import data from './study-data.json';
-import {runAiGrade} from './aiGrade';
 
 export type Mark=''|'right'|'partial'|'wrong';
-export type Item={no:string;points:number;mark:Mark;earned?:number;subject:string;ai?:{mark:Exclude<Mark,''>;earned:number;feedback:string}};
-export type Grade={items:Item[];history:{at:string;score:number;total:number}[];aiOverall?:string};
+export type Item={no:string;points:number;mark:Mark;earned?:number;subject:string};
+export type Grade={items:Item[];history:{at:string;score:number;total:number}[]};
 type Exam=(typeof data)[number];type Paper=Exam['papers'][number];
 
 export const gradeSubjects=[
@@ -21,11 +20,10 @@ export function defaultItems(exam:Exam,paper:Paper):Item[]{
 }
 export const earnedOf=(it:Item)=>it.mark==='right'?it.points:it.mark==='partial'?(it.earned??it.points/2):0;
 export const gradeKey=(examId:string,paperId:string)=>`grade:${examId}:${paperId}`;
-export function parseGrade(text:string|undefined):Grade|null{try{const g=JSON.parse(text||'');return Array.isArray(g?.items)?{items:g.items,history:Array.isArray(g.history)?g.history:[],aiOverall:typeof g.aiOverall==='string'?g.aiOverall:undefined}:null}catch{return null}}
+export function parseGrade(text:string|undefined):Grade|null{try{const g=JSON.parse(text||'');return Array.isArray(g?.items)?{items:g.items,history:Array.isArray(g.history)?g.history:[]}:null}catch{return null}}
 function summary(items:Item[]){const w=items.filter(i=>i.mark==='wrong').map(i=>i.no);const p=items.filter(i=>i.mark==='partial').map(i=>i.no);return [w.length?`틀림 ${w.join('·')}`:'',p.length?`부분 ${p.join('·')}`:''].filter(Boolean).join(' / ')}
 
-export default function Grading({exam,paper,uid,signedIn,onClose}:{exam:Exam;paper:Paper;uid:string;signedIn:boolean;onClose:()=>void}){
- const [aiBusy,setAiBusy]=useState('');const [aiError,setAiError]=useState('');
+export default function Grading({exam,paper,uid,onClose}:{exam:Exam;paper:Paper;uid:string;onClose:()=>void}){
  const key=gradeKey(exam.id,paper.id);
  const [grade,setGrade]=useState<Grade|null>(null);const [state,setState]=useState('불러오는 중…');const [editing,setEditing]=useState(false);
  const dirty=useRef(false);const latest=useRef<Grade|null>(null);
@@ -35,9 +33,6 @@ export default function Grading({exam,paper,uid,signedIn,onClose}:{exam:Exam;pap
  useEffect(()=>()=>{if(dirty.current&&latest.current)void persist(latest.current)},[key]);
  function update(fn:(g:Grade)=>Grade){setGrade(g=>{if(!g)return g;const n=fn(g);latest.current=n;dirty.current=true;return n})}
  const setItem=(i:number,patch:Partial<Item>)=>update(g=>({...g,items:g.items.map((it,j)=>j===i?{...it,...patch}:it)}));
- async function askAi(){if(!grade||aiBusy)return;setAiError('');setAiBusy('준비 중…');try{const r=await runAiGrade(exam,paper,uid,grade.items,setAiBusy);const by=new Map(r.results.map(x=>[x.no,x]));update(g=>({...g,aiOverall:(r.usedReference?'':'모범답안 없이 채점했어요. ')+r.overall,items:g.items.map(it=>{const a=by.get(it.no);return a?{...it,ai:{mark:a.mark,earned:a.earned,feedback:a.feedback}}:it})}))}catch(e:any){setAiError(e?.message||'AI 채점에 실패했어요.')}finally{setAiBusy('')}}
- const applyAi=()=>update(g=>({...g,items:g.items.map(it=>it.ai?{...it,mark:it.ai.mark,earned:it.ai.mark==='partial'?it.ai.earned:undefined}:it)}));
- const markName={right:'맞음',partial:'부분',wrong:'틀림'};
  if(!grade)return <section className="grade-panel"><p className="loading">{state}</p></section>;
  const total=grade.items.reduce((s,i)=>s+i.points,0);const score=grade.items.reduce((s,i)=>s+earnedOf(i),0);const marked=grade.items.filter(i=>i.mark).length;
  const pct=total?Math.round(score/total*100):0;const last=grade.history[grade.history.length-1];
@@ -45,10 +40,6 @@ export default function Grading({exam,paper,uid,signedIn,onClose}:{exam:Exam;pap
   <div className="panel-heading"><div><p className="eyebrow">자가 채점</p><h2>{exam.title} · {paper.label}</h2></div><Button variant="ghost" onClick={onClose}>닫기</Button></div>
   <div className="grade-score"><div><strong>{Number(score.toFixed(1))}</strong><span> / {total}점</span></div><div className="score-bar" aria-hidden><i style={{width:pct+'%'}}/></div><span className="muted">{marked}/{grade.items.length}문항 채점 · {pct}%{last?` · 지난 기록 ${last.score}/${last.total}`:''}</span></div>
   <div className="grade-tools"><Button variant={editing?'default':'outline'} onClick={()=>setEditing(!editing)}>{editing?'편집 끝내기':'문항 편집'}</Button><Button variant="outline" onClick={()=>update(g=>({...g,items:g.items.map(i=>({...i,mark:'' as Mark,earned:undefined}))}))}>표시 지우기</Button></div>
-  <div className="ai-box"><Button variant="outline" className="ai-button" disabled={!!aiBusy||!signedIn} onClick={()=>void askAi()}><Sparkles size={16}/>{aiBusy?'AI 채점 중…':'AI 채점 제안 받기'}</Button>
-   {!signedIn&&<p className="muted">AI 채점은 로그인한 뒤 쓸 수 있어요.</p>}{aiBusy&&<p className="muted" role="status">{aiBusy}</p>}{aiError&&<p className="drive-error" role="alert">{aiError}</p>}
-   {grade.aiOverall&&<div className="ai-overall"><p>{grade.aiOverall}</p>{grade.items.some(i=>i.ai&&(i.ai.mark!==i.mark||(i.mark==='partial'&&i.ai.earned!==earnedOf(i))))&&<Button size="sm" onClick={applyAi}>AI 제안 모두 적용</Button>}</div>}
-  </div>
   <ol className="grade-list">{grade.items.map((it,i)=><li key={i} className={'grade-item '+it.mark}>
    <div className="grade-row"><span className="q-no">{editing?<input aria-label="문항 이름" value={it.no} onChange={e=>setItem(i,{no:e.target.value})}/>:/^\d+$/.test(it.no)?it.no+'번':it.no}</span>
     {editing?<label className="pts-edit"><input type="number" min={0} step={0.5} aria-label={`${it.no} 배점`} value={it.points} onChange={e=>setItem(i,{points:Math.max(0,Number(e.target.value)||0)})}/>점</label>:<span className="pts">{it.points}점</span>}
@@ -59,7 +50,6 @@ export default function Grading({exam,paper,uid,signedIn,onClose}:{exam:Exam;pap
     </div>
     {editing&&<button type="button" className="icon-btn" aria-label={`${it.no} 삭제`} onClick={()=>update(g=>({...g,items:g.items.filter((_,j)=>j!==i)}))}><Trash2 size={15}/></button>}
    </div>
-   {it.ai&&<div className={'ai-suggest '+it.ai.mark}><span><Sparkles size={13}/> AI: {markName[it.ai.mark]} {it.ai.earned}/{it.points}</span>{it.ai.mark!==it.mark&&<button type="button" onClick={()=>setItem(i,{mark:it.ai!.mark,earned:it.ai!.mark==='partial'?it.ai!.earned:undefined})}>적용</button>}<p>{it.ai.feedback}</p></div>}
    {(it.mark==='partial'||exam.category!=='education')&&<div className="grade-sub">
     {it.mark==='partial'&&<label>받은 점수 <input type="number" min={0} max={it.points} step={0.5} value={it.earned??it.points/2} onChange={e=>setItem(i,{earned:Math.min(it.points,Math.max(0,Number(e.target.value)||0))})}/> / {it.points}</label>}
     {exam.category!=='education'&&<select aria-label={`${it.no} 과목`} value={it.subject} onChange={e=>setItem(i,{subject:e.target.value})}>{gradeSubjects.filter(s=>s.id!=='edu').map(s=><option key={s.id} value={s.id}>{s.label}</option>)}</select>}
